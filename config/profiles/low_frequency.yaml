@@ -1,0 +1,19 @@
+# Selective style: stricter gates, fewer signals. Percentage gates (0.40) stay <= the primary policy's take-profit (0.40).
+label: low_frequency
+scanner:
+  min_reversal_score: 70
+  min_opportunity_score: 75
+  min_risk_reward: 2.0
+  min_undervaluation: 0.05
+  min_undervaluation_pct: 0.35
+  min_net_upside: 0.05
+  min_net_upside_pct: 0.40
+exits:
+  take_profit_pct: 0.40
+paper:
+  primary_policy: full40
+  exit_policies:
+    - {name: full40, tp_pct: 0.40, trim_fraction: 0.0, runner_tp_pct: null, runner_breakeven_stop: false}
+    - {name: full60, tp_pct: 0.60, trim_fraction: 0.0, runner_tp_pct: null, runner_breakeven_stop: false}
+    - {name: full80, tp_pct: 0.80, trim_fraction: 0.0, runner_tp_pct: null, runner_breakeven_stop: false}
+    - {name: trim40_run80, tp_pct: 0.40, trim_fraction: 0.5, runner_tp_pct: 0.80, runner_breakeven_stop: true}

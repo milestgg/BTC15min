@@ -1,0 +1,46 @@
+# --- Secrets: never commit credentials ---------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.kalshi/
+
+# --- Runtime data (recordings, databases, logs, research output, backups) ----
+# The backend creates these folders itself; only the placeholder is kept.
+data/*
+!data/.gitkeep
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite3
+*.db
+*.parquet
+*.log
+logs/
+
+# --- Python ------------------------------------------------------------------
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+
+# --- Node / frontend ----------------------------------------------------------
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# --- OS / editors / tools -----------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+.claude/

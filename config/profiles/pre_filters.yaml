@@ -1,0 +1,18 @@
+# Baseline without the entry-timing gates: reversal >= 40, opportunity >= 45 and NO entry-timing gates.
+# Use it as a replay baseline:  python -m backend.paper_trading.replay --start ... --end ... --profile config/profiles/pre_filters.yaml --profile config/profiles/current.yaml
+label: pre_filters
+scanner:
+  min_reversal_score: 40
+  min_opportunity_score: 45
+  contract_momentum_s: 0
+  min_contract_momentum: 0.0
+  btc_momentum_s: 0
+  min_btc_momentum_atr: 0.0
+  require_flow_alignment: false
+  min_flow_obi: 0.0
+  require_confirmed_reversal: false
+  min_move_off_extreme_atr: 0.5
+  require_fv_low_above_ask: false
+  min_fv_low_edge: 0.0
+  min_invalidation_distance_atr: 0.0
+  max_time_remaining_s: 0

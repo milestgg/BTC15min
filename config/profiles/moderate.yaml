@@ -1,0 +1,10 @@
+# Mid-strictness style: stricter than high_frequency, looser than low_frequency.
+label: moderate
+scanner:
+  min_reversal_score: 60
+  min_opportunity_score: 65
+  min_risk_reward: 1.5
+  min_undervaluation: 0.03
+  min_undervaluation_pct: 0.25
+  min_net_upside: 0.03
+  min_net_upside_pct: 0.40

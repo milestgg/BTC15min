@@ -1,0 +1,195 @@
+# BTC Edge Engine — central configuration.
+# Every key is optional; omitted keys fall back to defaults in backend/core/config.py.
+# Environment variables (see .env.example) override: DATA_MODE, BTC_EDGE_PORT, LOG_LEVEL.
+# Thresholds below are STARTING RESEARCH HYPOTHESES, not proven profitable parameters.
+
+app:
+  data_mode: live            # live (default) | mock. Mock = SYNTHETIC data: only with `--mode mock` / DATA_MODE=mock; it never touches data/btc_edge.sqlite or data/raw
+  host: 127.0.0.1
+  port: 8000
+  log_level: INFO
+  engine_tick_ms: 500
+  state_push_interval_ms: 500
+  record_raw_events: true    # write raw Coinbase/Kalshi events to data/raw/*.parquet for replay
+
+coinbase:                  # flow only (trade volume, CVD, aggressor, L2 book): never a price level or a price for decisions
+  product_id: BTC-USD
+  stale_after_s: 5
+
+kalshi:
+  series_ticker: KXBTC15M
+  use_websocket_if_credentials: true   # WS needs KALSHI_API_KEY_ID + KALSHI_PRIVATE_KEY_PATH; else REST polling
+  rest_poll_orderbook_s: 1.0
+  settlement_window_s: 60              # settlement = simple average of 60 one-second BRTI prints before close
+  fee_taker_coefficient: 0.07
+  fee_maker_coefficient: 0.0175
+  fee_rounding: cent
+  assume_taker: true
+  brti_poll_s: 1.0                     # Kalshi live_data rolling 60 s average (public): CROSS-CHECK / settlement verification only, never a decision input
+  brti_stale_after_s: 6.0              # feed-health staleness of the official BRTI feed
+  official_spot_max_age_s: 3.0         # decisions need the raw official BRTI print (Kalshi WS cfbenchmarks_value) no older than this
+
+reversal:
+  weights:
+    sweep: 25
+    sr: 15
+    structure: 15
+    orderflow: 15
+    volume_absorption: 10
+    fvg: 10
+    momentum: 10
+  enabled:                 # disable individual factors for ablation studies
+    sweep: true
+    sr: true
+    structure: true
+    orderflow: true
+    volume_absorption: true
+    fvg: true
+    momentum: true
+  correlation_groups:
+    - {factors: [orderflow, volume_absorption], cap: 20}
+    - {factors: [structure, momentum], cap: 20}
+  penalties:
+    opposing_momentum: 10
+    unconfirmed_sweep: 8
+    nearby_opposing_level: 8
+    low_volume: 6
+    conflicting_timeframes: 8
+    stale_data: 100
+
+pricing:
+  vol_halflife_s: 300
+  vol_multipliers: [0.75, 1.0, 1.35]
+  # All price analysis and pricing run directly on the official raw per-second BRTI print (no Coinbase proxy, no basis).
+  official_extra_sd: 0.0
+  window_min_coverage: 0.8   # signals off inside the settlement window when fewer official prints than this share were seen
+
+projection:
+  horizons_s: [15, 30, 60, 120]
+  exit_slippage_ticks: 1
+
+scanner:
+  weights:
+    reversal: 0.40
+    valuation: 0.30
+    upside: 0.15
+    liquidity: 0.10
+    time: 0.05
+  # Entry gates. The score gates are loose sanity floors; the risk/reward, valuation and upside gates do the main filtering.
+  # The entry-timing gates below (contract_momentum_s, btc_momentum_s) wait for the contract bid and the official BRTI not to be moving
+  # against the trade. Other optional gates ship OFF; set the keys below to try them. See docs/ENTRY_STUDY.md for how to evaluate gates
+  # with python -m backend.research.entry_study. Compare profiles with config/profiles/moderate.yaml and pre_filters.yaml.
+  min_reversal_score: 20
+  min_opportunity_score: 35
+  min_undervaluation: 0.01
+  min_net_upside: 0.01
+  # Percentage gates for cheap contracts: a gate passes if EITHER the cents OR the percent threshold is met
+  min_undervaluation_pct: 0.08   # undervaluation / entry ask
+  min_net_upside_pct: 0.15       # net upside / (entry ask + entry fee per contract)
+  valuation_full_scale_pct: 0.50 # opportunity-score normalisation (max with cents scale)
+  upside_full_scale_pct: 0.80
+  undervaluation_display_min_pct: 0.15  # setup_type label threshold (OR with cents)
+  # Entry price band: only enter contracts priced between min_entry_price and max_entry_price.
+  # Cheaper contracts have more upside per dollar; higher-priced ones are near-flat after fees.
+  min_entry_price: 0.03
+  max_entry_price: 0.50
+  max_spread: 0.03
+  min_risk_reward: 0.6
+  min_time_remaining_s: 180
+  max_hold_s: 120
+  contracts_per_trade: 10  # contracts mode only (paper.sizing_mode); in dollars mode size comes from paper.dollars_per_trade
+  signal_cooldown_s: 90
+  # ENTRY-TIMING GATES (opportunity_scanner/entry_gates.py). 0 / false = off.
+  contract_momentum_s: 5         # ON: this side's best bid must not have FALLEN over the last 5 s (min change below, in $)
+  min_contract_momentum: 0.0
+  btc_momentum_s: 30             # ON: the official BRTI must not have moved AGAINST the trade over the last 30 s (min move below, in ATR)
+  min_btc_momentum_atr: 0.0
+  require_flow_alignment: false  # OFF: Coinbase book imbalance must favour the side (optional; off by default)
+  min_flow_obi: 0.0
+  require_confirmed_reversal: false  # OFF: CHoCH/BOS in the trade direction or price >= min_move_off_extreme_atr off the swept extreme (optional; off by default)
+  min_move_off_extreme_atr: 0.5
+  require_fv_low_above_ask: false    # OFF: fair-value LOW end of the vol band must be >= ask + min_fv_low_edge (optional; off by default)
+  min_fv_low_edge: 0.0
+  min_invalidation_distance_atr: 0.0 # OFF: reject stops closer than this many ATR (optional)
+  max_time_remaining_s: 0            # OFF: reject entries with more than this many seconds left (optional)
+
+exits:
+  reversal_drop_points: 20
+  expiry_buffer_s: 75
+  take_profit_enabled: true
+  take_profit_pct: 0.40   # NET profit after round-trip fees / entry cost per contract; exit as soon as bid >= TP price
+  # HARD STOP-LOSS (never lose a whole unit of bet): exit as soon as the bid falls to the price where the NET loss after
+  # round-trip fees reaches stop_loss_pct of entry cost per contract (0 < pct < 1). Applies to every trade under every
+  # exit policy and replay profile. A stop cannot guarantee the fill price on gaps / empty books. Also fires when there
+  # are no bids at all for stop_no_bid_s seconds while a position is open.
+  stop_loss_enabled: true
+  stop_loss_pct: 0.50
+  stop_no_bid_s: 3
+  # HOLD TO SETTLEMENT: when the settlement model (official BRTI avg60 / per-second BRTI + in-window samples) is confident
+  # the held contract finishes in the money, stop selling and let it settle at $1 (no exit fee at settlement). While in
+  # HOLD mode take_profit / target_bid / btc_target / edge_lost / reversal_decay / orderflow_flip / invalidation /
+  # max_hold / expiry are suppressed; the hard stop-loss still applies whenever bids exist. Hysteresis: enter at
+  # confidence >= hold_enter_prob, leave (normal exit rules resume) below hold_exit_prob.
+  # RISK: if BTC crosses back in the last seconds after bids vanish, a held contract can lose the whole stake.
+  hold_to_settle_enabled: true
+  hold_enter_prob: 0.90
+  hold_exit_prob: 0.75
+  hold_use_band_low: true     # confidence = LOWEST probability across the vol band for this side (conservative); false = centre
+  hold_min_bid_check: true    # only enter HOLD while a bid exists above the stop-loss bid (position still exitable)
+  # WORKING positions. reversal_decay / orderflow_flip only say the ENTRY setup faded (e.g. price left the entry S/R zone in
+  # our favour), not that the trade failed. They are suppressed while a trade is working: btc_target reached since entry
+  # (latched) OR the best bid already nets >= 0 after round-trip fees on the remaining qty (evaluated per policy trade).
+  # false = old behaviour (also disables the extension below).
+  soft_exits_only_when_not_working: true
+  # After btc_target was reached each policy trade gets a breakeven stop (sell when bid <= the lowest tick bid that nets >= 0
+  # after fees on the remaining qty; reason breakeven_stop). The tighter of it and the hard stop applies. Not used in HOLD mode.
+  breakeven_stop_after_target: true
+  # max_hold (scanner.max_hold_s) of a working trade is extended ONCE by this many seconds.
+  max_hold_extend_when_working_s: 180
+  # TRAILING TAKE-PROFIT (let a profitable trade run; sell only when it starts to lose value). The trail ARMS as
+  # soon as net P&L after round-trip fees is >= the EFFECTIVE arm level of entry cost. Fixed TP levels never sell by themselves.
+  #   effective arm = max(trail_arm_min_pct, min(trail_arm_pct, trail_arm_headroom_frac * max_net_gain))
+  #   max_net_gain = net gain if sold at 0.99 after round-trip fees (entry 0.78 -> ~+25% -> arm ~+8.8%; entry 0.25 -> ~+290% -> arm 25%).
+  #   A high-priced entry can never reach a fixed +25%, so without the scaling the trail would never arm.
+  #   The same cap limits each policy's TP-floor lift (an unreachable TP level blocks nothing).
+  #   trail_bid = max(floor, peak - max(trail_giveback_pct_of_gain * (peak - entry), min_giveback))
+  #   min_giveback = max(trail_min_ticks * tick at peak, current spread)      (20c -> 60c peak: 25% of 40c = sell at 50c)
+  #   floor = breakeven bid (net >= 0 after fees) until the policy's TP level (tp_pct) was reached, then that TP bid
+  # Sell when bid <= trail_bid for trail_confirm_s seconds, or at once when bid <= floor - 1 tick. Trim policies sell the trim
+  # fraction at the trail trigger, then the runner keeps trailing from the same peak with runner_giveback_pct_of_gain; its floor is
+  # max(breakeven, runner TP bid once reached). Once armed only these may close a trade: the trail/floor, hard stop-loss,
+  # invalidation, breakeven stop, expiry buffer and HOLD-mode settlement (soft exits and max_hold are suppressed). HOLD mode
+  # pauses trailing sales; trailing resumes with the recorded peak. false = old fixed take-profits.
+  trailing_enabled: true
+  trail_arm_pct: 0.25          # arm once net P&L after round-trip fees >= +25% of entry cost (NOT at tp_pct); capped by the headroom scaling below. A low arm level gets shaken out by entry noise
+  trail_arm_headroom_frac: 0.35  # arm at no more than this fraction of the best achievable net gain (sale at 0.99)
+  trail_arm_min_pct: 0.06        # ...but never arm below +6% net (entry-noise floor)
+  trail_giveback_pct_of_gain: 0.25
+  runner_giveback_pct_of_gain: 0.40
+  trail_min_ticks: 5           # minimum giveback in ticks, to ignore bid flicker
+  trail_confirm_s: 2.0
+
+paper:
+  enabled: true
+  execution_delay_ms: 500
+  # Position sizing: "dollars" = as many contracts as fit in dollars_per_trade (entry cost incl. fee, walking the ask book
+  # within max_entry_slippage); "contracts" = fixed count. `quantity` / scanner.contracts_per_trade are ONLY used in contracts mode.
+  sizing_mode: dollars
+  dollars_per_trade: 5.0
+  quantity: 10
+  max_entry_slippage: 0.01
+  # Every signal opens one paper trade per exit rule below (same entry fill, same live book) so the rules can be compared.
+  # tp_pct = NET profit after round-trip fees / entry cost; trim_fraction > 0 sells that share at tp_pct, then the
+  # runner exits at runner_tp_pct or (runner_breakeven_stop) when the bid falls back to breakeven net of fees.
+  # Defensive scanner exits (invalidation, reversal_decay, orderflow_flip, max_hold, expiry) close ALL rules' trades;
+  # profit-type alerts (take_profit, target_bid, btc_target, edge_lost) do not - each rule manages its own profit-taking.
+  primary_policy: full40
+  exit_policies:
+    - {name: full40, tp_pct: 0.40, trim_fraction: 0.0, runner_tp_pct: null, runner_breakeven_stop: false}
+    - {name: full60, tp_pct: 0.60, trim_fraction: 0.0, runner_tp_pct: null, runner_breakeven_stop: false}
+    - {name: full80, tp_pct: 0.80, trim_fraction: 0.0, runner_tp_pct: null, runner_breakeven_stop: false}
+    - {name: trim40_run80, tp_pct: 0.40, trim_fraction: 0.5, runner_tp_pct: 0.80, runner_breakeven_stop: true}
+
+alerts:
+  desktop: true
+  audio: true

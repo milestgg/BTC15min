@@ -1,0 +1,20 @@
+# Active style: looser gates than the live settings, shorter cooldown, smaller targets.
+# Looser than the live settings. min_net_upside_pct <= primary TP (0.25).
+label: high_frequency
+scanner:
+  min_reversal_score: 35
+  min_opportunity_score: 40
+  min_risk_reward: 0.5
+  min_undervaluation: 0.01
+  min_undervaluation_pct: 0.06
+  min_net_upside: 0.01
+  min_net_upside_pct: 0.12
+  signal_cooldown_s: 45
+exits:
+  take_profit_pct: 0.25
+paper:
+  primary_policy: full25
+  exit_policies:
+    - {name: full25, tp_pct: 0.25, trim_fraction: 0.0, runner_tp_pct: null, runner_breakeven_stop: false}
+    - {name: trim20_run40, tp_pct: 0.20, trim_fraction: 0.5, runner_tp_pct: 0.40, runner_breakeven_stop: true}
+    - {name: full40, tp_pct: 0.40, trim_fraction: 0.0, runner_tp_pct: null, runner_breakeven_stop: false}
